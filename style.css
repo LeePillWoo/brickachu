@@ -329,11 +329,17 @@ body > canvas {
     margin-top: 8px;
 }
 
-#build-actions .snap-btn {
+#build-actions > .snap-btn,
+#build-more > .snap-btn {
     width: 100%;
     font-size: 11px;
     white-space: nowrap;
 }
+
+/* 넓은 화면에서는 접지 않고 되돌리기 옆에 모두 늘어놓는다. */
+#build-more { display: contents; }
+#btn-build-more { display: none; }
+#build-more #snap-controls { grid-column: 1 / -1; margin-top: 5px; }
 
 #build-actions .snap-btn:disabled {
     color: #a7b0b3;
@@ -701,7 +707,22 @@ body > canvas {
 #palette-panel { border-radius: 18px; }
 #preview-panel h3 { color: #607379; font-weight: 600; }
 #palette-panel h3 { color: #53686a; font-size: 13px; }
-#palette-panel h3 small { margin-left: 8px; color: #879696; font-size: 10px; font-weight: 400; }
+#btn-edit-color {
+    position: relative;
+    margin-left: 8px;
+    padding: 4px 10px;
+    border: 1px solid #ccd5d8;
+    border-radius: 8px;
+    background: #fff;
+    color: #53686a;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+#btn-edit-color::after { content: ''; position: absolute; inset: -9px -6px; } /* 누르는 영역 44px */
+#pop-color { width: 100%; height: 44px; cursor: pointer; }
+#pop-roughness { min-height: 32px; }
 #edit-mode-panel { border-radius: 18px; }
 .mode-btn { border-radius: 11px; background: #eef1f2; }
 .mode-btn#btn-eyes { background: #dcf7e9; }
@@ -743,8 +764,51 @@ body > canvas {
 
 @media (max-width: 820px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
     #build-size { margin-top: 5px; font-size: 10px; }
-    #build-actions { grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
-    #build-actions .snap-btn { width: 100%; height: 44px; }
+    #preview-container { position: relative; }
+    #build-actions { grid-template-columns: 1fr 44px; gap: 4px; margin-top: 4px; }
+    #build-actions > .snap-btn,
+    #build-more > .snap-btn { height: 44px; }
+    #btn-build-more { display: flex; }
+
+    /* 되돌리기만 남기고 접는다. 펼치면 패널 아래(가로 화면은 옆)에 뜬다. */
+    #build-more { display: none; }
+    #build-more.open {
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        width: 194px;
+        padding: 6px;
+        border-radius: 13px;
+        background: rgba(255, 255, 255, 0.97);
+        box-shadow: 0 8px 28px rgba(65, 91, 104, 0.2);
+        z-index: 1000;
+    }
+    #build-more .snap-row { flex-wrap: wrap; justify-content: flex-start; }
+
+    /* 누르는 영역은 44px, 보이는 네모는 32px */
+    .snap-btn[data-dir] {
+        position: relative;
+        isolation: isolate;
+        width: 44px;
+        height: 44px;
+        border: 0;
+        background: none;
+        font-size: 12px;
+    }
+    .snap-btn[data-dir]::before {
+        content: '';
+        position: absolute;
+        inset: 6px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        background: #fff;
+        z-index: -1;
+    }
+    .snap-btn[data-dir].active { color: #fff; }
+    .snap-btn[data-dir].active::before { background: #2196F3; border-color: #1976D2; }
 }
 
 @media (max-width: 820px) and (orientation: portrait) {
@@ -753,8 +817,6 @@ body > canvas {
     #preview-panel h3 { font-size: 10px; margin-bottom: 5px; }
     #snap-controls { gap: 3px; margin-top: 4px; padding: 0; transform: none; background: none; }
     .snap-row { gap: 2px; }
-    .snap-btn { height: 26px; font-size: 11px; }
-    .snap-btn.cardinal { font-size: 8px; }
     #toy-notice { top: 8px; left: 132px; right: 72px; max-width: none; transform: translateY(-6px); padding: 8px; font-size: 10px; border-radius: 11px; }
     #toy-notice.visible { transform: translateY(0); }
 }
@@ -770,8 +832,7 @@ body > canvas {
     #preview-panel h3 { font-size: 10px; margin-bottom: 5px; }
     #snap-controls { gap: 3px; margin-top: 4px; padding: 0; transform: none; background: none; }
     .snap-row { gap: 2px; }
-    .snap-btn { width: 26px; height: 25px; font-size: 11px; }
-    .snap-btn.cardinal { font-size: 8px; }
+    #build-more.open { top: 0; left: calc(100% + 4px); }
     #edit-mode-panel { top: 8px; right: max(8px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(2, 44px); width: 106px; max-height: calc(100dvh - 68px); padding: 6px; gap: 4px; }
     #mobile-palette-toggle { right: max(14px, calc(env(safe-area-inset-right) + 6px)); bottom: max(8px, env(safe-area-inset-bottom)); }
     #palette-panel { top: auto; bottom: 8px; left: 132px; width: min(320px, calc(100vw - 252px)); min-width: 0; max-height: calc(100dvh - 16px); }

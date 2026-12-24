@@ -14,6 +14,7 @@ import { updatePreview } from './camera.js';
 import { onPointerMove, onPointerDown, onPointerUp, onPointerCancel, onWindowResize, onKeyDown, onKeyUp } from './input.js';
 import { setupPalette, setupModeButtons, setupGUI, setupSnapControls, setupBuildActions } from './ui.js';
 import { restoreAutosave } from './storage.js';
+import { initQuality, measureFrame, prepareFrame } from './quality.js';
 import { updateTrain, syncTrainRopes } from './train.js';
 import { animals, updateDogs } from './entities.js';
 import { updateFoods, initFoodGhost } from './food.js';
@@ -168,6 +169,7 @@ function init() {
     state.saoPass.params.saoBlur = true;
     state.saoPass.params.saoBias = 0.5;
     state.composer.addPass(state.saoPass);
+    initQuality();
 
     const outputPass = new OutputPass();
     state.composer.addPass(outputPass);
@@ -217,6 +219,7 @@ function animate(now) {
     // Rendering frequency must not change game speed. Keep collision steps small
     // even at x3, and discard long gaps when returning from another tab.
     const dt = previousFrameTime === null ? 0 : Math.max(0, Math.min((now - previousFrameTime) / 1000, 0.1));
+    if (previousFrameTime !== null) measureFrame(now - previousFrameTime);
     previousFrameTime = now;
     const scaledDt = dt * (state.gameSpeed ?? 1);
     simulationAccumulator += scaledDt;
@@ -316,6 +319,7 @@ function animate(now) {
     state.camera.position.add(cameraShake);
 
     if (state.composer) {
+        prepareFrame();
         state.composer.render();
     } else {
         state.renderer.render(state.scene, state.camera);

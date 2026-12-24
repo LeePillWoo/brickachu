@@ -102,6 +102,37 @@ export function pushHistory() {
     }
 }
 
+// 스냅샷 글자열에서 블록 하나를 뺀다. 블록 친구의 블록은 색이 함께 적혀 있어 걸리지 않는다.
+function withoutBlock(snapshot, entry) {
+    for (const piece of [`,${entry}`, `${entry},`, entry]) {
+        const index = snapshot.indexOf(piece);
+        if (index !== -1) return snapshot.slice(0, index) + snapshot.slice(index + piece.length);
+    }
+    return null;
+}
+
+/**
+ * 동물이나 기차가 부순 블록은 사용자가 한 일이 아니므로 새 기록을 만들지 않는다.
+ * 대신 그 블록이 놓여 있던 앞뒤 기록에서 함께 지워, 되돌리기와 다시가 부서진 블록을 살려 내지 않게 한다.
+ * 사용자가 더 전에 지운 같은 자리의 블록은 다른 블록이므로 그 기록에서 멈춘다.
+ */
+function forgetBrokenBlock(position, slot) {
+    const entry = JSON.stringify({ pos: [position.x, position.y, position.z], slot });
+    for (const history of [state.actionHistory, state.actionRedoStack]) {
+        for (let i = history.length - 1; i >= 0; i--) {
+            const next = withoutBlock(history[i], entry);
+            if (next === null) break;
+            history[i] = next;
+        }
+    }
+    // 부서진 블록만 다뤘던 기록은 남겨 두면 눌러도 아무 일이 없으므로 없앤다.
+    const isNew = (snapshot, i, list) => i === 0 || snapshot !== list[i - 1];
+    state.actionHistory = state.actionHistory.filter(isNew);
+    state.actionRedoStack = state.actionRedoStack.filter(isNew);
+    if (state.actionRedoStack.at(-1) === state.actionHistory.at(-1)) state.actionRedoStack.pop();
+    state.onHistoryChange?.();
+}
+
 export function undo() {
     if (state.actionHistory.length > 1) {
         const current = state.actionHistory.pop();
@@ -220,7 +251,7 @@ export function explodeBlockHeavy(block, hitDirection) {
 
     // 원본 블록 제거 (물리 바디 포함)
     detachVoxel(block);
-    pushHistory();
+    forgetBrokenBlock(blockPos, block.userData.slot);
 
     // ── 파괴된 블록 위 사과 낙하 트리거 ──
     triggerUnsupportedFoodFall(100 + Math.random() * 160);

@@ -343,13 +343,14 @@ test('only blocks touched by actual travel break, releasing physics, preview and
     const before = train.position.z; step(60); assert.ok(train.position.z > before + 100);
 });
 
-test('train destruction shares block undo and redo without duplicate bodies or fragments', () => {
+test('undo skips blocks the train broke and still undoes what the player built', () => {
     const train = spawnTrain(point(0,0));
-    const position = point(0,200,25); placeVoxel(position); pushHistory();
-    route(point(0,600)); step(59); assert.equal(objects.length,1); assert.equal(explodingBricks.length,8);
-    undo(); assert.equal(objects.length,2); assert.ok(objects[1].position.equals(position));
-    assert.equal(state.world.bodies.length,2); assert.equal(explodingBricks.length,0);
-    redo(); assert.equal(objects.length,1); assert.equal(state.world.bodies.length,1);
+    const position = point(0,200,25), aside = point(500,500,25); placeVoxel(position); placeVoxel(aside);
+    const steps = state.actionHistory.length;
+    route(point(0,600)); step(59); assert.equal(objects.length,2); assert.equal(explodingBricks.length,8);
+    assert.ok(state.actionHistory.length <= steps, 'breaking adds no history');
+    undo(); assert.equal(objects.length,1); assert.equal(state.world.bodies.length,1);
+    redo(); assert.equal(objects.length,2); assert.ok(objects[1].position.equals(aside)); assert.equal(state.world.bodies.length,2);
     assert.equal(explodingBricks.length,0); assert.equal(state.train,train);
 });
 

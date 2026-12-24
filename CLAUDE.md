@@ -32,6 +32,7 @@ js/
   sound.js          — Web Audio API 절차적 효과음
   camera.js         — 3D 프리뷰 카메라 업데이트, 스냅 방향
   storage.js        — 파일 저장/열기, 브라우저 자동 저장, 예전 저장 파일 호환
+  quality.js        — 그림자를 프레임당 한 번만 갱신, 느린 기기에서만 음영(SAO) 해상도 낮추기
   build-size.js     — 미리보기 아래 블록 수와 가로×세로×높이 칸 수
   block-render.js   — 블록을 색깔 슬롯별 InstancedMesh로 묶어 그리기, 놓을 때 튀어나오는 효과
   block-index.js    — 동물 AI 레이가 지나는 칸의 블록만 고르는 색인 (updateDogs 동안만 사용)
@@ -241,12 +242,21 @@ THREE.WebGLRenderer
 - 블록이 스스로 움직여야 하면(폭발) `unbatchBlock()`으로 원래 Mesh 표시로 돌려야 함.
 - 프리뷰는 블록·색·방향이 바뀐 프레임에만 다시 그림.
 
+- 미리보기 패널: 넓은 화면은 모든 버튼을 펼치고, 휴대폰(세로 820px 이하, 가로 높이 520px 이하)은 되돌리기만 남기고 나머지를 `#build-more`에 접음. 휴대폰의 누르는 영역은 44px, 시점 버튼은 `::before`로 32px만 보이게 함.
+
+## 음영과 그림자 부담 (quality.js)
+
+- `shadowMap.autoUpdate = false`이고 `prepareFrame()`이 매 프레임 한 번만 갱신을 요청함. SAO가 장면을 한 번 더 그릴 때 그림자까지 다시 그리지 않게 하기 위함이므로 다시 켜지 말 것.
+- `measureFrame(ms)`이 3초 구간의 중간 프레임 시간이 40ms를 넘으면 SAO 해상도를 1 → 1/2 → 1/4로 낮춤. 새로고침 전까지 다시 올리지 않으며 `guiParams`와 저장 파일은 바꾸지 않음.
+- SAO 반경은 `guiParams.ao.radius`에 배율을 곱해 매 프레임 넣음.
+
 ## 히스토리 (Undo/Redo)
 
 - `scene.js`: `pushHistory()`, `undo()`, `redo()`
 - 스냅샷: JSON 문자열 (블록 위치 + 재질 슬롯 + 모든 팔레트 재질 + guiParams + 블록 친구 descriptor)
 - `snapshotLivingAnimals()` / `reconcileLivingAnimals()`로 블록 친구 생성·제거를 복원. 일반 동물과 기존 친구의 이동/변신은 편집 기록으로 되돌리지 않음.
 - 최대 50스텝 유지
+- 동물이나 기차가 부순 블록은 기록을 만들지 않음. `forgetBrokenBlock()`이 앞뒤 기록에서 그 블록을 함께 지워, 되돌리기와 다시는 사용자가 한 일만 오가고 부서진 블록을 살려 내지 않음.
 - 버튼: 미리보기 패널의 되돌리기/다시 (모바일 포함)
 - 단축키: Ctrl+Z / Ctrl+Y 또는 Ctrl+Shift+Z (macOS는 Command)
 

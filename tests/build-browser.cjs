@@ -105,18 +105,54 @@ async function ready(page) {
             await mobile.setViewportSize({ width, height });
             const layout = await mobile.evaluate(() => {
                 const box = id => document.getElementById(id).getBoundingClientRect();
-                const ids = ['btn-undo', 'btn-redo', 'btn-save', 'btn-load', 'mobile-help', 'mobile-palette-toggle'];
+                const ids = ['btn-undo', 'btn-build-more', 'mobile-help', 'mobile-palette-toggle'];
                 const panel = box('preview-panel'), toolbar = box('edit-mode-panel');
                 const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
                 return {
-                    outside: ids.filter(id => { const r = box(id); return r.width < 26 || r.height < 26 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }),
+                    panelHeight: panel.height,
+                    outside: ids.filter(id => { const r = box(id); return r.width < 43.5 || r.height < 43.5 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }),
                     clipped: ids.filter(id => { const el = document.getElementById(id); return el.scrollWidth > el.clientWidth + 1; }),
                     overlap: [hits(panel, toolbar), hits(box('mobile-help'), toolbar), hits(box('mobile-help'), panel), hits(box('mobile-help'), box('mobile-palette-toggle'))]
                 };
             });
+            check(`Panel stays short at ${width}x${height}`, layout.panelHeight <= 200, layout.panelHeight);
+            await mobile.locator('#btn-build-more').tap();
+            const opened = await mobile.evaluate(() => {
+                const more = document.getElementById('build-more').getBoundingClientRect(), toolbar = document.getElementById('edit-mode-panel').getBoundingClientRect();
+                const targets = [...document.querySelectorAll('#build-more button')];
+                const boxes = targets.map(el => el.getBoundingClientRect());
+                return {
+                    count: targets.length,
+                    small: targets.filter((el, i) => boxes[i].width < 43.5 || boxes[i].height < 43.5).map(el => el.textContent),
+                    blocked: targets.filter((el, i) => document.elementFromPoint(boxes[i].left + boxes[i].width / 2, boxes[i].top + boxes[i].height / 2) !== el).map(el => el.textContent),
+                    overlap: boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)),
+                    inside: more.left >= 0 && more.right <= toolbar.left && more.bottom <= innerHeight
+                };
+            });
+            check(`Folded buttons are easy to press at ${width}x${height}`, opened.count === 13 && !opened.small.length && !opened.blocked.length && !opened.overlap && opened.inside, opened);
+            await mobile.locator('#btn-build-more').tap();
             check(`Buttons fit ${width}x${height}`, !layout.outside.length && !layout.clipped.length && !layout.overlap.includes(true), layout);
         }
         await mobile.setViewportSize({ width: 390, height: 844 });
+        await mobile.locator('#btn-build-more').tap();
+        await mobile.locator('[data-dir="top"]').tap();
+        check('A view button works by touch', await mobile.locator('[data-dir="top"]').evaluate(el => el.classList.contains('active')));
+        await mobile.screenshot({ path: path.join(root, '.tmp/qa/build-mobile-more.png') });
+        await mobile.locator('#mobile-palette-toggle').tap();
+        check('Touching elsewhere folds the panel again', !await mobile.locator('#build-more').isVisible());
+        await mobile.locator('.color-btn[data-slot="preset-8"]').tap();
+        await mobile.locator('#btn-edit-color').tap();
+        const popup = await mobile.locator('#palette-popup').boundingBox();
+        check('Phones can open the color editor without a right click', popup.x >= 0 && popup.y >= 0 && popup.x + popup.width <= 390 && popup.y + popup.height <= 844, popup);
+        await mobile.screenshot({ path: path.join(root, '.tmp/qa/build-mobile-color.png') });
+        await mobile.locator('#pop-color').fill('#12ab34');
+        check('The chosen slot changes color and nothing else', await mobile.evaluate(async () => {
+            const { materials, state } = await import(new URL('js/state.js', document.baseURI).href);
+            return materials['preset-8'].color.getHexString() === '12ab34' && materials['preset-9'].color.getHexString() === 'e91e63' && state.currentSlot === 'preset-8' && qa.blocks() === 0;
+        }));
+        await mobile.locator('#mobile-palette-toggle').tap();
+        await mobile.locator('#btn-undo').tap();
+        check('A color change can be undone', await mobile.evaluate(async () => (await import(new URL('js/state.js', document.baseURI).href)).materials['preset-8'].color.getHexString() === 'f44336'));
         await mobile.screenshot({ path: path.join(root, '.tmp/qa/build-mobile.png') });
         check('Mobile has no runtime exceptions', mobile.errors.length === 0, mobile.errors);
         console.log('RESULT', passed, 'checks passed');
