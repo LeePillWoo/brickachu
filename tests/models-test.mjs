@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { createSoftBoxGeometry, mergeStaticParts } from '../js/model-utils.js';
-import { state } from '../js/state.js';
+import { state, voxelSize } from '../js/state.js';
 import { GROUP_ANIMALS, spawnDog, clearAllAnimals, updateDogs } from '../js/entities.js';
+import { ANIMAL_HEIGHTS, CELL, CELLS_PER_BLOCK, PALETTE_COUNT, sculptAnimal } from '../js/animal-models.js';
 import { ANIMAL_CATEGORIES, ANIMAL_NAMES } from '../js/animal-catalog.js';
 
 const checks = [];
@@ -57,6 +58,34 @@ test('batching preserves rotated silhouettes, picking and owned-resource cleanup
     group.children.find(child => child.isMesh).geometry.dispose(); shared.dispose(); material.dispose();
 });
 
+test('every animal is one connected voxel figure on the shared block grid', () => {
+    assert.equal(CELL * CELLS_PER_BLOCK, voxelSize, 'a whole number of cells spans one game block');
+    assert.deepEqual(new Set(Object.keys(ANIMAL_HEIGHTS)), new Set(Object.keys(ANIMAL_NAMES)));
+    for (const type of Object.keys(ANIMAL_NAMES)) for (let palette = 0; palette < PALETTE_COUNT; palette++) {
+        const { cells, glints, shift } = sculptAnimal(type, palette);
+        assert.ok([...cells.values()].every(Number.isInteger), `${type}: missing color`);
+        const open = [cells.keys().next().value], seen = new Set(open);
+        while (open.length) {
+            const [x, y, z] = open.pop().split(',').map(Number);
+            for (const next of [[x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]].map(String)) {
+                if (cells.has(next) && !seen.has(next)) { seen.add(next); open.push(next); }
+            }
+        }
+        assert.deepEqual([...cells.keys()].filter(key => !seen.has(key)), [], `${type}: floating part`);
+        assert.equal(Math.min(...[...cells.keys()].map(key => +key.split(',')[1])), 0, `${type}: feet must stand on the ground`);
+        for (const [x, y, z] of glints) {
+            assert.ok(cells.has(`${x + shift},${y},${z - 1}`) && !cells.has(`${x + shift},${y},${z}`), `${type}: glint must sit on a visible eye`);
+        }
+        const { position, normal } = sculptAnimal(type, palette).build().attributes;
+        for (let i = 0; i < position.count - glints.length * 4; i++) {
+            assert.equal(Math.abs(normal.getX(i)) + Math.abs(normal.getY(i)) + Math.abs(normal.getZ(i)), 1, `${type}: faces stay square`);
+            for (const value of [position.getX(i) / CELL + shift, position.getY(i) / CELL, position.getZ(i) / CELL]) {
+                assert.ok(Math.abs(value - Math.round(value)) < 0.01, `${type}: off-grid corner`);
+            }
+        }
+    }
+});
+
 test('all 26 animal models fit mobile draw budgets, retain picking and stand above ground', () => {
     state.scene = new THREE.Scene();
     state.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -1470, 0) });
@@ -79,14 +108,14 @@ test('all 26 animal models fit mobile draw budgets, retain picking and stand abo
         animal.mesh.position.set(0, 0, 0); animal.mesh.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(animal.mesh);
         assert.ok(!bounds.isEmpty() && bounds.min.y >= -1e-5, type);
-        assert.ok(animal.mesh.children.length <= 8, `${type}: too many material batches`);
+        assert.ok(animal.mesh.children.length === 1, `${type}: one draw call per friend`);
         let triangles = 0;
         for (const part of animal.mesh.children) {
             assert.equal(part.userData.animalRef, animal, type);
             assert.ok([...part.geometry.attributes.position.array].every(Number.isFinite), type);
             triangles += (part.geometry.index?.count || part.geometry.attributes.position.count) / 3;
         }
-        assert.ok(triangles < 5000, `${type}: excessive geometry`);
+        assert.ok(triangles < 1000, `${type}: excessive geometry`);
         const center = bounds.getCenter(new THREE.Vector3());
         const ray = new THREE.Raycaster(center.clone().add(new THREE.Vector3(0, 0, 500)), new THREE.Vector3(0, 0, -1));
         assert.ok(ray.intersectObject(animal.mesh).length > 0, `${type}: cannot pick torso`);

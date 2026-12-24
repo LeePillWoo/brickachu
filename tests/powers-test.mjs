@@ -125,7 +125,7 @@ test('cancelled crab delivery drops the snack safely and no-food taps create not
     triggerClickAction(crab); assert.match(notice, /간식/); assert.equal(crab.animalPower, undefined);
     pet('dog', 0, 400); const food = spawnFood(new THREE.Vector3(0, 0, 25)); triggerClickAction(crab);
     setGrabbedAnimal(crab); assert.equal(food.carriedBy, undefined); assert.equal(food.falling, true);
-    step(180); assert.equal(food.falling, false); assert.equal(food.position.y, 0);
+    step(180); assert.equal(food.falling, false); assert.ok(Math.abs(food.position.y) < 1e-9);
 });
 
 test('crab cannot collect or deliver through a wall, or collect an unreachable high snack', () => {
