@@ -375,8 +375,8 @@ const MODELS = {
     pikachu() {
         const s = new Sculpture(true), yellow = 0xffd02e, red = 0xe8412f, brown = 0x94552a;
         s.mid(yellow, 7, 1, 7, -3, 6).mid(yellow, 9, 8, 7, -3, 7);
-        s.pair(red, 3.5, 1, 9, 2, 2, 2);
-        s.front({ k: INK, m: 0x7d4a12, r: red }, 3, 8, ['.*.....*.', '.k..m..k.', 'rr.....rr', 'rr.m.m.rr', '....m....']);
+        s.pair(red, 3.5, 1, 10, 2, 2, 2);
+        s.front({ k: INK, r: red }, 3, 8, ['.*.....*.', '.k..k..k.', 'rr.....rr', 'rrk...krr', '...kkk...', '.........']);
         // 바깥으로 꺾이며 올라가는 귀
         s.pair(yellow, 2.5, 2, 15, 3, -1, 2).pair(yellow, 3.5, 2, 17, 3, -1, 2).pair(INK, 4.5, 2, 19, 3, -1, 2);
         s.pair(yellow, 3.5, 1, 4, 3, 0, 3).pair(yellow, 2.5, 2, 4, 2, 3, 1);
