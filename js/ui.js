@@ -1,13 +1,14 @@
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { state, guiParams, defaultParams, materials, presetColors, numCustomSlots } from './state.js';
-import { explodeBricks, pushHistory, restoreBricks } from './scene.js';
+import { explodeBricks, pushHistory, restoreBricks, undo, redo } from './scene.js';
+import { saveToFile, loadFromText, scheduleAutosave, flushAutosave } from './storage.js';
 import { snapPreviewCamera } from './camera.js';
 import { spawnDog, removeAllAnimalsWithEffect } from './entities.js';
 import { clearAllFoodWithEffect } from './food.js';
 import { onPointerCancel } from './input.js';
 import { setupToyUI } from './toy-ui.js';
 import { clearTrain, spawnTrain } from './train.js';
-import { ANIMAL_CATEGORIES } from './animal-catalog.js';
+import { ANIMAL_CATEGORIES, ANIMAL_NAMES } from './animal-catalog.js';
 
 export function setupPalette() {
     const panel = document.getElementById('palette-panel');
@@ -51,20 +52,28 @@ export function setupPalette() {
 
         btn.addEventListener('contextmenu', (e) => {
             e.preventDefault();
-            state.selectedSlotForPopup = btn.getAttribute('data-slot');
-            const mat = materials[state.selectedSlotForPopup];
-
-            state.popup.style.display = 'flex';
-            let pX = e.clientX;
-            let pY = e.clientY;
-            if (pX + 200 > window.innerWidth) pX -= 200;
-            if (pY + 150 > window.innerHeight) pY -= 150;
-            state.popup.style.left = `${pX}px`;
-            state.popup.style.top = `${pY}px`;
-
-            document.getElementById('pop-color').value = '#' + mat.color.getHexString();
-            document.getElementById('pop-roughness').value = mat.roughness;
+            openColorPopup(btn.getAttribute('data-slot'), e.clientX, e.clientY);
         });
+    });
+
+    function openColorPopup(slot, x, y) {
+        state.selectedSlotForPopup = slot;
+        const mat = materials[state.selectedSlotForPopup];
+
+        state.popup.style.display = 'flex';
+        const { width, height } = state.popup.getBoundingClientRect();
+        state.popup.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+        state.popup.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+
+        document.getElementById('pop-color').value = '#' + mat.color.getHexString();
+        document.getElementById('pop-roughness').value = mat.roughness;
+    }
+
+    // 우클릭이 없는 휴대폰에서도 지금 고른 칸의 색을 바꿀 수 있다.
+    document.getElementById('btn-edit-color').addEventListener('click', event => {
+        const { left, top } = event.currentTarget.getBoundingClientRect();
+        const edge = panel.getBoundingClientRect().right - 190; // 오른쪽 도구 막대를 가리지 않게
+        openColorPopup(state.currentSlot, Math.min(left, edge), top - 170);
     });
 
     document.addEventListener('pointerdown', (e) => {
@@ -216,22 +225,58 @@ export function setupModeButtons() {
             selectAnimalGroup(g.id);
             closeAnimalMenu();
             btnAnimalCategory.focus({ preventScroll: true });
-            state.onToyNotice?.(`${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와!`);
+            state.onToyNotice?.(g.id === 'all'
+                ? `${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와!`
+                : `${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와! 한 종류만 고르려면 🗂️를 한 번 더`);
         });
         animalTypeMenu.appendChild(item);
     });
+    const speciesRow = document.createElement('div');
+    speciesRow.className = 'atm-species';
+    speciesRow.setAttribute('role', 'group');
+    speciesRow.setAttribute('aria-label', '동물 한 종류만 부르기');
+    animalTypeMenu.appendChild(speciesRow);
     document.getElementById('ui-layer').appendChild(animalTypeMenu);
+
+    // 고른 카테고리의 동물 이름. 고르면 그 동물만 부르고, 카테고리를 다시 누르면 풀린다.
+    let selectedSpecies = null;
+    function renderSpecies() {
+        const category = ANIMAL_CATEGORIES.find(x => x.id === selectedAnimalGroup);
+        speciesRow.replaceChildren(...(category.id === 'all' ? [] : category.types).map(type => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'atm-chip';
+            chip.dataset.species = type;
+            chip.textContent = ANIMAL_NAMES[type];
+            chip.setAttribute('aria-pressed', String(type === selectedSpecies));
+            chip.addEventListener('click', e => {
+                e.stopPropagation();
+                selectedSpecies = type;
+                labelAnimalButton(category);
+                renderSpecies();
+                closeAnimalMenu();
+                btnAnimalCategory.focus({ preventScroll: true });
+                state.onToyNotice?.(`${category.icon} ${ANIMAL_NAMES[type]} · 동물 버튼을 누르면 찾아와!`);
+            });
+            return chip;
+        }));
+    }
+
+    function labelAnimalButton(g) {
+        const label = selectedSpecies ? ANIMAL_NAMES[selectedSpecies] : g.label;
+        btnAnimal.textContent = g.icon;
+        btnAnimal.title = `${label} 소환 · 꾹 누르면 카테고리 선택`;
+        btnAnimal.setAttribute('aria-label', `${label} 동물 소환`);
+        btnAnimalCategory.title = `동물 카테고리: ${label}`;
+        btnAnimalCategory.setAttribute('aria-label', `동물 카테고리 선택 · 현재 ${label}`);
+    }
 
     function selectAnimalGroup(groupId) {
         selectedAnimalGroup = groupId;
+        selectedSpecies = null;
         const g = ANIMAL_CATEGORIES.find(x => x.id === groupId);
-        if (g && btnAnimal) {
-            btnAnimal.textContent = g.icon;
-            btnAnimal.title = `${g.label} 소환 · 꾹 누르면 카테고리 선택`;
-            btnAnimal.setAttribute('aria-label', `${g.label} 동물 소환`);
-            btnAnimalCategory.title = `동물 카테고리: ${g.label}`;
-            btnAnimalCategory.setAttribute('aria-label', `동물 카테고리 선택 · 현재 ${g.label}`);
-        }
+        if (g && btnAnimal) labelAnimalButton(g);
+        renderSpecies();
         animalTypeMenu.querySelectorAll('.atm-item').forEach(el => {
             el.classList.toggle('atm-selected', el.dataset.group === groupId);
             el.setAttribute('aria-pressed', String(el.dataset.group === groupId));
@@ -268,7 +313,7 @@ export function setupModeButtons() {
         const wasClearMode = state.animalMode === 'remove';
         deactivateClearMode();
         if (wasClearMode) applyBlockState(blockState);
-        const animal = spawnDog(selectedAnimalGroup);
+        const animal = spawnDog(selectedSpecies ?? selectedAnimalGroup);
         if (animal) state.onToyNotice?.(`${animal.displayName || '새 친구'} · ${animal.abilityName || '친구를 톡 눌러 놀아봐!'} ✨`);
     }
 
@@ -560,6 +605,7 @@ export function setupModeButtons() {
     };
 
     helpBtn.addEventListener('click', toggleHelp);
+    document.getElementById('mobile-help').addEventListener('click', toggleHelp);
 
     const closeHelp = (e) => {
         e.preventDefault();
@@ -568,12 +614,49 @@ export function setupModeButtons() {
     closeHelpBtn.addEventListener('click', closeHelp);
 }
 
+// ── 내 블록: 되돌리기 / 다시 / 저장 / 열기 ──
+export function setupBuildActions() {
+    const undoButton = document.getElementById('btn-undo');
+    const redoButton = document.getElementById('btn-redo');
+    const fileInput = document.getElementById('load-file');
+
+    function syncButtons() {
+        undoButton.disabled = state.actionHistory.length <= 1;
+        redoButton.disabled = state.actionRedoStack.length === 0;
+    }
+    state.onHistoryChange = () => { syncButtons(); scheduleAutosave(); };
+    window.addEventListener('pagehide', flushAutosave);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushAutosave(); });
+
+    undoButton.addEventListener('click', () => { onPointerCancel(); undo(); });
+    redoButton.addEventListener('click', () => { onPointerCancel(); redo(); });
+    document.getElementById('btn-save').addEventListener('click', () => {
+        saveToFile();
+        state.onToyNotice?.('블록과 블록 친구를 파일로 저장했어요');
+    });
+    document.getElementById('btn-load').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        fileInput.value = ''; // 같은 파일을 다시 골라도 열리게 한다.
+        if (!file) return;
+        try {
+            const text = await file.text();
+            onPointerCancel();
+            loadFromText(text);
+            state.onToyNotice?.('저장한 블록을 열었어요 · 되돌리기로 이전 블록을 볼 수 있어요');
+        } catch (error) {
+            state.onToyNotice?.(error.message);
+        }
+    });
+    syncButtons();
+}
+
 export function setupGUI() {
-    const gui = new GUI({ title: 'Settings' });
-    const blockFolder = gui.addFolder('Blocks (PBR)');
+    const gui = new GUI({ title: '설정' });
+    const blockFolder = gui.addFolder('블록 재질');
     const slotOptions = {};
-    presetColors.forEach((_, i) => slotOptions[`Preset ${i}`] = `preset-${i}`);
-    for (let i = 0; i < numCustomSlots; i++) slotOptions[`Custom ${i}`] = `custom-${i}`;
+    presetColors.forEach((_, i) => slotOptions[`기본 색 ${i + 1}`] = `preset-${i}`);
+    for (let i = 0; i < numCustomSlots; i++) slotOptions[`내 색 ${i + 1}`] = `custom-${i}`;
 
     function updateBlockGUIOptions() {
         const mat = materials[guiParams.block.slotTarget];
@@ -584,12 +667,12 @@ export function setupGUI() {
         if (rCtrl) rCtrl.updateDisplay();
     }
 
-    const blockTargetCtrl = blockFolder.add(guiParams.block, 'slotTarget', slotOptions).name('Target Slot').onChange(updateBlockGUIOptions);
-    let cCtrl = blockFolder.addColor(guiParams.block, 'color').name('Color').onChange(v => {
+    const blockTargetCtrl = blockFolder.add(guiParams.block, 'slotTarget', slotOptions).name('색 칸').onChange(updateBlockGUIOptions);
+    let cCtrl = blockFolder.addColor(guiParams.block, 'color').name('색').onChange(v => {
         materials[guiParams.block.slotTarget].color.setHex(v);
         updatePaletteIcon(guiParams.block.slotTarget, '#' + materials[guiParams.block.slotTarget].color.getHexString());
     }).onFinishChange(pushHistory);
-    let rCtrl = blockFolder.add(guiParams.block, 'roughness', 0, 1).name('Roughness').onChange(v => {
+    let rCtrl = blockFolder.add(guiParams.block, 'roughness', 0, 1).name('거칠기').onChange(v => {
         materials[guiParams.block.slotTarget].roughness = v;
     }).onFinishChange(pushHistory);
 
@@ -602,7 +685,7 @@ export function setupGUI() {
             updateBlockGUIOptions();
             pushHistory();
         }
-    }, 'reset').name('↺ Reset Block Defaults');
+    }, 'reset').name('↺ 블록 처음대로');
 
     window.syncGUIToSlot = function (slot) {
         guiParams.block.slotTarget = slot;
@@ -610,9 +693,9 @@ export function setupGUI() {
         updateBlockGUIOptions();
     };
 
-    const boardFolder = gui.addFolder('Base Board');
-    boardFolder.addColor(guiParams.board, 'color').name('Color').onChange(v => state.baseBoard.material.color.setHex(v)).onFinishChange(pushHistory);
-    boardFolder.add(guiParams.board, 'roughness', 0, 1).name('Roughness').onChange(v => state.baseBoard.material.roughness = v).onFinishChange(pushHistory);
+    const boardFolder = gui.addFolder('바닥판');
+    boardFolder.addColor(guiParams.board, 'color').name('색').onChange(v => state.baseBoard.material.color.setHex(v)).onFinishChange(pushHistory);
+    boardFolder.add(guiParams.board, 'roughness', 0, 1).name('거칠기').onChange(v => state.baseBoard.material.roughness = v).onFinishChange(pushHistory);
     boardFolder.add({
         reset: () => {
             Object.assign(guiParams.board, defaultParams.board);
@@ -621,15 +704,15 @@ export function setupGUI() {
             gui.controllersRecursive().forEach(c => c.updateDisplay());
             pushHistory();
         }
-    }, 'reset').name('↺ Reset Board');
+    }, 'reset').name('↺ 바닥판 처음대로');
 
-    const lightFolder = gui.addFolder('Lighting');
-    lightFolder.add(guiParams.light, 'ambientInt', 0, 10).name('Ambient Intensity').onChange(v => state.ambientLight.intensity = v).onFinishChange(pushHistory);
-    lightFolder.addColor(guiParams.light, 'color').name('Light Color').onChange(v => state.directionalLight.color.setHex(v)).onFinishChange(pushHistory);
-    lightFolder.add(guiParams.light, 'intensity', 0, 10).name('Directional Intensity').onChange(v => state.directionalLight.intensity = v).onFinishChange(pushHistory);
-    lightFolder.add(guiParams.light, 'x', -2000, 2000).name('Position X').onChange(v => state.directionalLight.position.x = v).onFinishChange(pushHistory);
-    lightFolder.add(guiParams.light, 'y', 100, 3000).name('Position Y').onChange(v => state.directionalLight.position.y = v).onFinishChange(pushHistory);
-    lightFolder.add(guiParams.light, 'z', -2000, 2000).name('Position Z').onChange(v => state.directionalLight.position.z = v).onFinishChange(pushHistory);
+    const lightFolder = gui.addFolder('조명');
+    lightFolder.add(guiParams.light, 'ambientInt', 0, 10).name('전체 밝기').onChange(v => state.ambientLight.intensity = v).onFinishChange(pushHistory);
+    lightFolder.addColor(guiParams.light, 'color').name('햇빛 색').onChange(v => state.directionalLight.color.setHex(v)).onFinishChange(pushHistory);
+    lightFolder.add(guiParams.light, 'intensity', 0, 10).name('햇빛 세기').onChange(v => state.directionalLight.intensity = v).onFinishChange(pushHistory);
+    lightFolder.add(guiParams.light, 'x', -2000, 2000).name('햇빛 좌우').onChange(v => state.directionalLight.position.x = v).onFinishChange(pushHistory);
+    lightFolder.add(guiParams.light, 'y', 100, 3000).name('햇빛 높이').onChange(v => state.directionalLight.position.y = v).onFinishChange(pushHistory);
+    lightFolder.add(guiParams.light, 'z', -2000, 2000).name('햇빛 앞뒤').onChange(v => state.directionalLight.position.z = v).onFinishChange(pushHistory);
     lightFolder.add({
         reset: () => {
             Object.assign(guiParams.light, defaultParams.light);
@@ -640,15 +723,15 @@ export function setupGUI() {
             gui.controllersRecursive().forEach(c => c.updateDisplay());
             pushHistory();
         }
-    }, 'reset').name('↺ Reset Lighting');
+    }, 'reset').name('↺ 조명 처음대로');
 
-    const aoFolder = gui.addFolder('Ambient Occlusion');
-    aoFolder.add(guiParams.ao, 'enabled').name('Enable AO').onChange(v => state.saoPass.enabled = v).onFinishChange(pushHistory);
-    aoFolder.add(guiParams.ao, 'intensity', 0, 4).step(1).name('Intensity (Step)').onChange(v => {
+    const aoFolder = gui.addFolder('틈새 그늘');
+    aoFolder.add(guiParams.ao, 'enabled').name('그늘 켜기').onChange(v => state.saoPass.enabled = v).onFinishChange(pushHistory);
+    aoFolder.add(guiParams.ao, 'intensity', 0, 4).step(1).name('진하기').onChange(v => {
         state.saoPass.params.saoIntensity = v * 0.00005;
     }).onFinishChange(pushHistory);
-    aoFolder.add(guiParams.ao, 'radius', 0, 500).name('Radius').onChange(v => state.saoPass.params.saoKernelRadius = v).onFinishChange(pushHistory);
-    aoFolder.add(guiParams.ao, 'bias', 0, 1).name('Bias').onChange(v => state.saoPass.params.saoBias = v).onFinishChange(pushHistory);
+    aoFolder.add(guiParams.ao, 'radius', 0, 500).name('퍼지는 범위').onChange(v => state.saoPass.params.saoKernelRadius = v).onFinishChange(pushHistory);
+    aoFolder.add(guiParams.ao, 'bias', 0, 1).name('옅게 하기').onChange(v => state.saoPass.params.saoBias = v).onFinishChange(pushHistory);
     aoFolder.add({
         reset: () => {
             Object.assign(guiParams.ao, defaultParams.ao);
@@ -659,7 +742,7 @@ export function setupGUI() {
             gui.controllersRecursive().forEach(c => c.updateDisplay());
             pushHistory();
         }
-    }, 'reset').name('↺ Reset AO');
+    }, 'reset').name('↺ 그늘 처음대로');
 
     window.refreshGUI = function () {
         state.baseBoard.material.color.setHex(guiParams.board.color);
@@ -687,7 +770,7 @@ export function setupGUI() {
 }
 
 export function setupSnapControls() {
-    const snapBtns = document.querySelectorAll('.snap-btn');
+    const snapBtns = document.querySelectorAll('.snap-btn[data-dir]');
     snapBtns.forEach(btn => {
         btn.addEventListener('click', () => {
             snapBtns.forEach(b => b.classList.remove('active'));
@@ -695,4 +778,18 @@ export function setupSnapControls() {
             snapPreviewCamera(btn.dataset.dir);
         });
     });
+
+    // 휴대폰에서는 자주 쓰는 되돌리기만 남기고 나머지는 접어 둔다.
+    const moreButton = document.getElementById('btn-build-more');
+    const more = document.getElementById('build-more');
+    const toggleMore = open => {
+        more.classList.toggle('open', open);
+        moreButton.setAttribute('aria-expanded', String(open));
+        moreButton.textContent = open ? '닫기' : '더보기';
+    };
+    moreButton.addEventListener('click', () => toggleMore(!more.classList.contains('open')));
+    document.addEventListener('pointerdown', event => {
+        if (!event.target.closest?.('#build-actions')) toggleMore(false);
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') toggleMore(false); });
 }

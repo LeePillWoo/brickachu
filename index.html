@@ -17,7 +17,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google-site-verification" content="AAY_Ed7C67JS_OyycN1wxyuyhCtgRy6GQ-HVwro6nd4" />
     <title>브릭카츄 · 말랑한 블록 놀이터</title>
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=11">
     <!-- Import map for Three.js -->
     <script type="importmap">
         {
@@ -39,34 +39,46 @@
     <!-- End Google Tag Manager (noscript) -->
     <div id="ui-layer">
         <button id="mobile-palette-toggle" class="mobile-only">🎨</button>
+        <button id="mobile-help" class="mobile-only" title="놀이터 사용법" aria-label="놀이터 사용법">?</button>
         <div id="preview-panel">
             <h3>내 블록 미리보기</h3>
             <div id="preview-container"></div>
-            <div id="snap-controls">
-                <div class="snap-row">
-                    <button class="snap-btn" data-dir="iso-1" title="Iso 1">↘</button>
-                    <button class="snap-btn" data-dir="iso-2" title="Iso 2">↙</button>
-                    <button class="snap-btn" data-dir="iso-3" title="Iso 3">↖</button>
-                    <button class="snap-btn" data-dir="iso-4" title="Iso 4">↗</button>
-                </div>
-                <div class="snap-row">
-                    <button class="snap-btn cardinal" data-dir="top" title="Top">T</button>
-                    <button class="snap-btn cardinal" data-dir="bottom" title="Bottom">Bo</button>
-                    <button class="snap-btn cardinal" data-dir="front" title="Front">F</button>
-                    <button class="snap-btn cardinal" data-dir="back" title="Back">Bk</button>
-                    <button class="snap-btn cardinal" data-dir="left" title="Left">L</button>
-                    <button class="snap-btn cardinal" data-dir="right" title="Right">R</button>
+            <p id="build-size"></p>
+            <div id="build-actions">
+                <button class="snap-btn" id="btn-undo" title="되돌리기 (Ctrl+Z)">되돌리기</button>
+                <button class="snap-btn" id="btn-build-more" aria-expanded="false" aria-controls="build-more">더보기</button>
+                <div id="build-more">
+                    <button class="snap-btn" id="btn-redo" title="다시 하기 (Ctrl+Y)">다시</button>
+                    <button class="snap-btn" id="btn-save" title="블록과 블록 친구를 파일로 저장">저장</button>
+                    <button class="snap-btn" id="btn-load" title="저장한 파일 열기">열기</button>
+                    <input type="file" id="load-file" accept=".json,application/json" hidden>
+                    <div id="snap-controls">
+                        <div class="snap-row">
+                            <button class="snap-btn" data-dir="iso-1" title="오른쪽 앞에서 보기" aria-label="오른쪽 앞에서 보기">↘</button>
+                            <button class="snap-btn" data-dir="iso-2" title="왼쪽 앞에서 보기" aria-label="왼쪽 앞에서 보기">↙</button>
+                            <button class="snap-btn" data-dir="iso-3" title="왼쪽 뒤에서 보기" aria-label="왼쪽 뒤에서 보기">↖</button>
+                            <button class="snap-btn" data-dir="iso-4" title="오른쪽 뒤에서 보기" aria-label="오른쪽 뒤에서 보기">↗</button>
+                        </div>
+                        <div class="snap-row">
+                            <button class="snap-btn cardinal" data-dir="top" title="위에서 보기" aria-label="위에서 보기">위</button>
+                            <button class="snap-btn cardinal" data-dir="bottom" title="아래에서 보기" aria-label="아래에서 보기">아래</button>
+                            <button class="snap-btn cardinal" data-dir="front" title="앞에서 보기" aria-label="앞에서 보기">앞</button>
+                            <button class="snap-btn cardinal" data-dir="back" title="뒤에서 보기" aria-label="뒤에서 보기">뒤</button>
+                            <button class="snap-btn cardinal" data-dir="left" title="왼쪽에서 보기" aria-label="왼쪽에서 보기">왼</button>
+                            <button class="snap-btn cardinal" data-dir="right" title="오른쪽에서 보기" aria-label="오른쪽에서 보기">오른</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
         <div id="palette-panel">
-            <h3>블록 색깔 <small>우클릭으로 바꾸기</small></h3>
+            <h3>블록 색깔 <button id="btn-edit-color" title="고른 칸의 색 바꾸기 (칸에서 우클릭해도 돼요)">색 바꾸기</button></h3>
             <!-- Generated dynamically -->
         </div>
         <div id="edit-mode-panel">
             <button class="mode-btn active" id="btn-add" title="블록 추가 (클릭 → 제거 모드)">✏️</button>
             <button class="mode-btn" id="btn-explode" title="블록과 친구들 모두 날리기">💣</button>
-            <button class="mode-btn" id="btn-restore" title="Restore">↻</button>
+            <button class="mode-btn" id="btn-restore" title="폭발 되돌리기 (블록과 블록 친구)" aria-label="폭발 되돌리기">↻</button>
             <button class="mode-btn" id="add-dog-btn" title="동물 스폰">🐾</button>
             <button class="mode-btn" id="btn-animal-category" title="동물 카테고리 선택" aria-label="동물 카테고리 선택" aria-expanded="false" aria-controls="animal-type-menu">🗂️</button>
             <button class="mode-btn" id="btn-grab" title="동물을 눌러 바로 잡고, 끌어서 놓기" aria-label="동물 잡아 옮기기" aria-pressed="false">✋</button>
@@ -82,29 +94,30 @@
         <div id="instructions" class="popup-style">
             <div id="instructions-header">
                 <strong>놀이터 사용법</strong>
-                <button id="btn-close-help">×</button>
+                <button id="btn-close-help" aria-label="사용법 닫기">×</button>
             </div>
             <p><strong>👀 눈 붙이기:</strong> 버튼을 누른 뒤 블록 덩어리를 바로 클릭하면 친구가 돼요.</p>
             <p><strong>🐾 동물 친구:</strong> 🗂️에서 카테고리를 고르고 동물 버튼을 눌러 불러요. ✏️·👀·🚂 도구에서 친구를 톡 누르면 특수능력을 보여줘요.</p>
             <p><strong>✋ 잡아 옮기기:</strong> 손 버튼을 고른 뒤 동물을 누른 채 끌어 옮겨요. 기다리지 않고 바로 잡을 수 있어요.</p>
             <p><strong>간식 고르기:</strong> 버튼을 고르면 현재 간식으로 먹여요. 선택 중 다시 누르면 🍎 → 🎈 → 🍮 → 🌈 순서로 바뀌고, 다른 도구에서 돌아와도 고른 간식을 기억해요. 친구를 누르면 먹이고, 바닥을 누르면 놓아요.</p>
             <p><strong>🚂 동물 기차:</strong> 기차가 없으면 버튼을 눌러 바로 불러요. 기관차에 닿은 친구가 맨 뒤로 이어져요! 버튼을 다시 눌러도 친구들과 길은 그대로예요. 기차를 끌어 마법 길을 그리면 앞의 블록을 부수며 달려요. 눈 붙인 블록 친구와 풍선 친구는 기차에 타지 않아요.</p>
-            <p><strong>화면 돌리기:</strong> 우클릭 드래그 / Alt + 왼쪽 드래그</p>
+            <p><strong>화면 돌리기:</strong> 우클릭 드래그나 Alt + 왼쪽 드래그 (컴퓨터), 한 손가락으로 끌기 (모바일)</p>
             <p><strong>블록 잇기:</strong> 왼쪽 드래그 (컴퓨터)</p>
             <p><strong>블록 놓기:</strong> 바닥이나 블록을 톡 (모바일)</p>
-            <p><strong>색깔 바꾸기:</strong> 팔레트에서 우클릭</p>
-            <p><strong>취소:</strong> ESC 키</p>
+            <p><strong>색깔 바꾸기:</strong> 팔레트에서 칸을 고르고 색 바꾸기 버튼. 컴퓨터에서는 칸을 우클릭해도 돼요. 그 칸으로 놓은 블록도 함께 바뀌어요.</p>
+            <p><strong>취소:</strong> ESC 키. 이미 놓은 블록은 되돌리기 버튼</p>
+            <p><strong>저장:</strong> 만든 블록은 이 브라우저에 자동으로 남아요. 다른 기기로 옮기려면 저장 버튼으로 파일을 만들어 열기로 불러오세요.</p>
         </div>
     </div>
 
     <!-- Simplified Palette Popup -->
     <div id="palette-popup">
         <div class="popup-row">
-            <label>Color</label>
+            <label for="pop-color">색</label>
             <input type="color" id="pop-color">
         </div>
         <div class="popup-row">
-            <label>Roughness</label>
+            <label for="pop-roughness">거칠기</label>
             <input type="range" id="pop-roughness" min="0" max="1" step="0.01">
         </div>
     </div>

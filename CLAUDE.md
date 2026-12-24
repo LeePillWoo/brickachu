@@ -31,6 +31,12 @@ js/
   food.js           — 간식 스폰/낙하 물리/고스트 프리뷰
   sound.js          — Web Audio API 절차적 효과음
   camera.js         — 3D 프리뷰 카메라 업데이트, 스냅 방향
+  storage.js        — 파일 저장/열기, 브라우저 자동 저장, 예전 저장 파일 호환
+  quality.js        — 그림자를 프레임당 한 번만 갱신, 느린 기기에서만 음영(SAO) 해상도 낮추기
+  build-size.js     — 미리보기 아래 블록 수와 가로×세로×높이 칸 수
+  block-render.js   — 블록을 색깔 슬롯별 InstancedMesh로 묶어 그리기, 놓을 때 튀어나오는 효과
+  block-index.js    — 동물 AI 레이가 지나는 칸의 블록만 고르는 색인 (updateDogs 동안만 사용)
+  broadphase.js     — 정적 블록끼리의 충돌 짝 검사를 건너뛰는 Cannon-es 브로드페이즈
   input.js          — 포인터/키보드 입력 처리, 동물 잡기 로직
   ui.js             — 팔레트, 모드 버튼, lil-gui, 스냅 컨트롤
   toy-ui.js         — 눈/간식 툴바 상태, 간식 순환, 놀이 알림
@@ -39,6 +45,7 @@ tests/
   run.mjs           — Node 회귀 테스트 실행 및 고정 CDN 의존성 캐시 준비
   register.mjs      — Node에서 브라우저 importmap 의존성을 로컬 캐시로 연결
   *-test.mjs        — 동물/씬/입력/효과음/먹이/블록 친구/변신 단위 회귀
+  build-browser.cjs — 되돌리기/저장/열기/자동 저장/한 종류 소환의 실제 브라우저 검증
   browser.cjs       — 기존 게임의 실제 데스크톱/모바일 브라우저 검증
   toys-browser.cjs  — 눈 붙이기/간식 툴바 순환/모바일 조작의 실제 브라우저 검증
   train-browser.cjs — 기차 배치/합류/경로 드래그/취소/정리와 모바일 툴바 검증
@@ -51,7 +58,7 @@ pikachu_reference.png
 |------|------|----|------|
 | `voxelSize` | state.js:3 | 50 | 블록 한 칸 크기 (단위: Three.js 유닛) |
 | `GROUND_BASE_HEIGHT` | entities.js | 0 | 물리 바닥과 동일한 기준 지면 높이 |
-| `MAX_ANIMALS` | entities.js:10 | 20 | 최대 동물 수 |
+| `MAX_ANIMALS` | entities.js | 30 | 최대 동물 수 (블록 친구 포함) |
 | `MAX_LIVING_BLOCKS` | living.js | 96 | 블록 친구 한 마리를 구성하는 최대 블록 수 |
 | `MAX_LIVING_SPAN` | living.js | voxelSize × 12 | 블록 친구의 가로·세로·높이 최대 범위 |
 | `EFFECT_DURATION` | magic.js | 20 | 변신 지속 시간 (배속이 적용된 게임 초) |
@@ -222,12 +229,35 @@ THREE.WebGLRenderer
 | 포커스 | F 키 |
 | 취소 | ESC |
 
+## 저장과 불러오기 (storage.js)
+
+- 저장 내용은 `getFullSnapshot()` 그대로임: 블록, 팔레트, 조명·바닥 설정, 블록 친구 descriptor. 일반 동물·먹이·기차는 저장하지 않음.
+- `pushHistory()`/`undo()`/`redo()`가 `state.onHistoryChange`를 부르면 0.4초 뒤 `localStorage['brickachu.autosave.v1']`에 마지막 기록을 씀. 다음 접속 때 `restoreAutosave()`가 이어서 엶.
+- `parseSave(text)`는 지금 형식과 2026년 2~3월의 예전 형식(`lighting`/`board`, '#rrggbb' 색)을 모두 읽음. 읽을 수 없으면 현재 놀이판을 건드리지 않고 오류를 던짐. 스냅샷 형식을 바꿀 때는 이전 저장 파일도 계속 열려야 함.
+- 파일 열기는 편집 한 번으로 기록되어 되돌릴 수 있음.
+
+## 블록 렌더링 (block-render.js)
+
+- `objects`의 블록 Mesh는 클릭·지면 검사·물리 기준으로 유지하되 `visible = false`이고, 화면에는 슬롯별 `InstancedMesh`가 그림. Raycaster는 `visible`을 보지 않으므로 숨긴 Mesh도 집힘.
+- 블록이 스스로 움직여야 하면(폭발) `unbatchBlock()`으로 원래 Mesh 표시로 돌려야 함.
+- 프리뷰는 블록·색·방향이 바뀐 프레임에만 다시 그림.
+
+- 미리보기 패널: 넓은 화면은 모든 버튼을 펼치고, 휴대폰(세로 820px 이하, 가로 높이 520px 이하)은 되돌리기만 남기고 나머지를 `#build-more`에 접음. 휴대폰의 누르는 영역은 44px, 시점 버튼은 `::before`로 32px만 보이게 함.
+
+## 음영과 그림자 부담 (quality.js)
+
+- `shadowMap.autoUpdate = false`이고 `prepareFrame()`이 매 프레임 한 번만 갱신을 요청함. SAO가 장면을 한 번 더 그릴 때 그림자까지 다시 그리지 않게 하기 위함이므로 다시 켜지 말 것.
+- `measureFrame(ms)`이 3초 구간의 중간 프레임 시간이 40ms를 넘으면 SAO 해상도를 1 → 1/2 → 1/4로 낮춤. 새로고침 전까지 다시 올리지 않으며 `guiParams`와 저장 파일은 바꾸지 않음.
+- SAO 반경은 `guiParams.ao.radius`에 배율을 곱해 매 프레임 넣음.
+
 ## 히스토리 (Undo/Redo)
 
 - `scene.js`: `pushHistory()`, `undo()`, `redo()`
 - 스냅샷: JSON 문자열 (블록 위치 + 재질 슬롯 + 모든 팔레트 재질 + guiParams + 블록 친구 descriptor)
 - `snapshotLivingAnimals()` / `reconcileLivingAnimals()`로 블록 친구 생성·제거를 복원. 일반 동물과 기존 친구의 이동/변신은 편집 기록으로 되돌리지 않음.
 - 최대 50스텝 유지
+- 동물이나 기차가 부순 블록은 기록을 만들지 않음. `forgetBrokenBlock()`이 앞뒤 기록에서 그 블록을 함께 지워, 되돌리기와 다시는 사용자가 한 일만 오가고 부서진 블록을 살려 내지 않음.
+- 버튼: 미리보기 패널의 되돌리기/다시 (모바일 포함)
 - 단축키: Ctrl+Z / Ctrl+Y 또는 Ctrl+Shift+Z (macOS는 Command)
 
 ## UI 모드 버튼

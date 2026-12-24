@@ -44,7 +44,7 @@ function check(name, condition, details) { assert.ok(condition, `${name}: ${JSON
         page.on('requestfailed', request => console.log('REQUEST FAILED', request.url(), request.failure()?.errorText));
         await preparePage(page);
         await page.goto(url);
-        await page.waitForFunction(async () => (await import(new URL('js/state.js', document.baseURI).href)).state.previewRenderer !== null, null, { timeout: 45000 });
+        await page.waitForFunction(() => Boolean(document.querySelector('#preview-container canvas')), null, { timeout: 45000 });
         await page.evaluate(async () => {
             const load = file => import(new URL('js/' + file, document.baseURI).href);
             window.qa = { ...await load('state.js'), ...await load('scene.js'), ...await load('entities.js'), ...await load('food.js'), ...await load('input.js'), THREE: await import('three') };
@@ -145,7 +145,7 @@ function check(name, condition, details) { assert.ok(condition, `${name}: ${JSON
         mobile.on('pageerror', error => mobileErrors.push(error.message));
         await preparePage(mobile);
         await mobile.goto(url);
-        await mobile.waitForFunction(async () => (await import(new URL('js/state.js', document.baseURI).href)).state.previewRenderer !== null);
+        await mobile.waitForFunction(() => Boolean(document.querySelector('#preview-container canvas')));
         await mobile.evaluate(async () => {
             const load = file => import(new URL('js/' + file, document.baseURI).href);
             window.qa = { ...await load('state.js'), ...await load('food.js'), THREE: await import('three') };

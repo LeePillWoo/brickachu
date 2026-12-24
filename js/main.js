@@ -8,9 +8,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { state, guiParams, objects, voxelSize, materials, presetColors, numCustomSlots, explodingBricks } from './state.js';
 import { getFullSnapshot, disposeExplodingBrick } from './scene.js';
+import { StaticSkippingBroadphase } from './broadphase.js';
+import { initBlockBatches, updateBlockBatches } from './block-render.js';
 import { updatePreview } from './camera.js';
 import { onPointerMove, onPointerDown, onPointerUp, onPointerCancel, onWindowResize, onKeyDown, onKeyUp } from './input.js';
-import { setupPalette, setupModeButtons, setupGUI, setupSnapControls } from './ui.js';
+import { setupPalette, setupModeButtons, setupGUI, setupSnapControls, setupBuildActions } from './ui.js';
+import { restoreAutosave } from './storage.js';
+import { initQuality, measureFrame, prepareFrame } from './quality.js';
 import { updateTrain, syncTrainRopes } from './train.js';
 import { animals, updateDogs } from './entities.js';
 import { updateFoods, initFoodGhost } from './food.js';
@@ -40,6 +44,8 @@ function init() {
         gravity: new CANNON.Vec3(0, -1470, 0),  // 1.5x 낙하 속도 (기존 -980)
         allowSleep: false   // sleep으로 인한 AI velocity 무시 버그 방지
     });
+
+    state.world.broadphase = new StaticSkippingBroadphase();
 
     // 공유 물리 재질 등록 (동물↔바닥/블록 충돌에 사용)
     state.groundMaterial = new CANNON.Material('ground');
@@ -88,6 +94,8 @@ function init() {
             color: '#FFFFFF', roughness: 0.2
         });
     }
+
+    initBlockBatches();
 
     state.raycaster = new THREE.Raycaster();
     state.pointer = new THREE.Vector2();
@@ -161,6 +169,7 @@ function init() {
     state.saoPass.params.saoBlur = true;
     state.saoPass.params.saoBias = 0.5;
     state.composer.addPass(state.saoPass);
+    initQuality();
 
     const outputPass = new OutputPass();
     state.composer.addPass(outputPass);
@@ -171,6 +180,9 @@ function init() {
     setupSnapControls();
     initPreview();
     initFoodGhost();
+    const restored = restoreAutosave();
+    setupBuildActions();
+    if (restored) state.onToyNotice?.('지난번에 만들던 블록을 이어서 열었어요');
 }
 
 function initPreview() {
@@ -207,6 +219,7 @@ function animate(now) {
     // Rendering frequency must not change game speed. Keep collision steps small
     // even at x3, and discard long gaps when returning from another tab.
     const dt = previousFrameTime === null ? 0 : Math.max(0, Math.min((now - previousFrameTime) / 1000, 0.1));
+    if (previousFrameTime !== null) measureFrame(now - previousFrameTime);
     previousFrameTime = now;
     const scaledDt = dt * (state.gameSpeed ?? 1);
     simulationAccumulator += scaledDt;
@@ -292,6 +305,7 @@ function animate(now) {
 
     state.controls.update();
     updatePreview();
+    updateBlockBatches(dt);
 
     // Apply shake only for rendering so it cannot permanently move the camera.
     cameraShake.set(0, 0, 0);
@@ -305,6 +319,7 @@ function animate(now) {
     state.camera.position.add(cameraShake);
 
     if (state.composer) {
+        prepareFrame();
         state.composer.render();
     } else {
         state.renderer.render(state.scene, state.camera);

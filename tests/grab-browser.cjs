@@ -30,7 +30,7 @@ async function initialize(page, url) {
         await route.fulfill({ body: await dependencyCache.get(url), contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
     });
     await page.goto(url);
-    await page.waitForFunction(async () => Boolean((await import(new URL('js/state.js', document.baseURI).href)).state.previewRenderer));
+    await page.waitForFunction(() => Boolean(document.querySelector('#preview-container canvas')));
     await page.evaluate(async () => {
         const load = name => import(new URL('js/' + name + '.js', document.baseURI).href);
         window.qa = { ...await load('state'), ...await load('entities'), ...await load('scene'), ...await load('food'), ...await load('train'), ...await load('magic'), ...await load('animal-catalog'), THREE: await import('three') };

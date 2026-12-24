@@ -55,6 +55,16 @@ check('new and restored blocks raycast at their real location before rendering',
     assert.equal(ray.intersectObjects(objects.slice(1), false)[0]?.point.y, 800);
 });
 
+check('restoring twice never erases blocks built after the first restore', () => {
+    placeVoxel(pos(25));
+    explodeBricks();
+    restoreBricks();
+    placeVoxel(pos(225));
+    const expected = coords();
+    restoreBricks();
+    assert.deepEqual(coords(), expected);
+});
+
 check('explosion undo/redo and restore preserve the complete pre-explosion build', () => {
     placeVoxel(pos(25));
     placeVoxel(pos(75));
@@ -132,6 +142,51 @@ check('HEAVY fragment resources are freed once and live block resources remain i
     assert.equal(cubeDisposals, 0);
     assert.equal(state.world.bodies.length, 0);
     state.cubeGeo.removeEventListener('dispose', cubeListener);
+});
+
+const cells = () => objects.slice(1).map(o => `${o.position.x}:${o.userData.slot}`).sort().join(' ');
+
+check('a broken block never fills history: undo still reaches every player edit', () => {
+    placeVoxel(pos(25)); placeVoxel(pos(125)); const last = placeVoxel(pos(225));
+    const before = state.actionHistory.length;
+    for (let i = 0; i < 60; i++) { const wall = placeVoxel(pos(-25 - 50 * i), 'preset-1', true); explodeBlockHeavy(wall); }
+    assert.equal(state.actionHistory.length, before);
+    explodeBlockHeavy(objects.find(o => o.position.x === 125));
+    assert.equal(cells(), '225:preset-0 25:preset-0');
+    undo(); assert.equal(cells(), '25:preset-0', 'removes the last block the player placed');
+    undo(); assert.equal(cells(), '', 'skips the broken block instead of spending an empty press');
+    redo(); assert.equal(cells(), '25:preset-0');
+    redo(); assert.equal(cells(), '225:preset-0 25:preset-0', 'the broken block stays broken');
+    assert.equal(state.actionRedoStack.length, 0);
+    assert.ok(!objects.includes(last));
+});
+
+check('breaking after undo keeps redo, and a rebuilt cell never collides', () => {
+    placeVoxel(pos(25)); placeVoxel(pos(125)); undo();
+    explodeBlockHeavy(objects[1]);
+    redo(); assert.equal(cells(), '125:preset-0');
+    placeVoxel(pos(25), 'preset-2');
+    undo(); assert.equal(cells(), '125:preset-0');
+    redo(); assert.equal(cells(), '125:preset-0 25:preset-2');
+    assert.equal(new Set(objects.slice(1).map(o => o.position.toArray().join())).size, 2);
+});
+
+check('undo still brings back a block the player removed before another was broken there', () => {
+    const first = placeVoxel(pos(25)); removeVoxel(first);
+    explodeBlockHeavy(placeVoxel(pos(25)));
+    assert.equal(cells(), '');
+    undo(); assert.equal(cells(), '25:preset-0');
+    undo(); assert.equal(cells(), '');
+});
+
+check('a broken block also leaves the saved build and the button state', () => {
+    let changes = 0; state.onHistoryChange = () => changes++;
+    try {
+        placeVoxel(pos(25)); explodeBlockHeavy(objects[1]);
+        assert.equal(changes, 2);
+        assert.equal(state.actionHistory.at(-1), getFullSnapshot());
+        assert.equal(state.actionHistory.length, 1, 'nothing left to undo');
+    } finally { state.onHistoryChange = null; }
 });
 
 function assertFits(camera, blocks) {
