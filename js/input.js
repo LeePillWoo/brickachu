@@ -375,6 +375,9 @@ export function onPointerMove(event) {
     } else state.targetGuideOpacity = 0;
 }
 
+// 화면이 잠깐 멈춰 처리가 늦어져도 실제로 누른 시간으로 탭을 구분한다.
+const eventTime = event => event.timeStamp ?? performance.now();
+
 export function onPointerDown(event) {
     if (activePointer && event.pointerId !== activePointer.id) {
         onPointerCancel();
@@ -383,7 +386,7 @@ export function onPointerDown(event) {
     if (event.button !== 0 || event.isPrimary === false || event.altKey || event.ctrlKey || event.metaKey || isInterface(event.target)) return;
     onPointerCancel(event);
     state.downPointerPos.set(event.clientX, event.clientY);
-    state.pointerDownTime = performance.now();
+    state.pointerDownTime = eventTime(event);
     activePointer = { id: event.pointerId, moved: false, entity: false };
     setPointerRay(event);
     const hit = getHit();
@@ -466,7 +469,7 @@ export function onPointerUp(event) {
         return;
     }
     const dist = Math.hypot(event.clientX - state.downPointerPos.x, event.clientY - state.downPointerPos.y);
-    if (dist >= TAP_DISTANCE || performance.now() - state.pointerDownTime >= 500) return;
+    if (dist >= TAP_DISTANCE || eventTime(event) - state.pointerDownTime >= 500) return;
     setPointerRay(event);
     // A short tap belongs to the animal pressed, even if it moves away before
     // release. Never redirect that tap to the block or another friend behind it.

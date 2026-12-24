@@ -481,4 +481,18 @@ check('train gestures restore an already disabled camera and removal mode only d
     assert.equal(state.train, null);
     assert.equal(count(), 0);
 });
+check('a short tap still builds when the page stalls, and a long press does not', () => {
+    const touch = event(25, 25, { pointerType: 'touch' });
+    const realNow = performance.now;
+    try {
+        performance.now = () => 1000;
+        onPointerDown({ ...touch, timeStamp: 1000 });
+        performance.now = () => 1700; // 처리는 0.7초 늦었지만 실제로는 0.05초만 눌렀다.
+        onPointerUp({ ...touch, timeStamp: 1050 });
+        assert.equal(count(), 1);
+        onPointerDown({ ...event(125, 25, { pointerType: 'touch' }), timeStamp: 2000 });
+        onPointerUp({ ...event(125, 25, { pointerType: 'touch' }), timeStamp: 2600 });
+        assert.equal(count(), 1);
+    } finally { performance.now = realNow; }
+});
 console.log(`${passed} input regression cases passed`);

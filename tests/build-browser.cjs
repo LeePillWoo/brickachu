@@ -34,7 +34,7 @@ async function open(context, url) {
     return page;
 }
 async function ready(page) {
-    await page.waitForFunction(async () => Boolean((await import(new URL('js/state.js', document.baseURI).href)).state.previewRenderer));
+    await page.waitForFunction(() => Boolean(document.querySelector('#preview-container canvas')));
     await page.evaluate(async () => {
         const load = file => import(new URL('js/' + file, document.baseURI).href);
         window.qa = { ...await load('state.js'), ...await load('scene.js'), ...await load('entities.js'), THREE: await import('three') };
