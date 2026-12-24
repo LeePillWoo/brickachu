@@ -25,6 +25,7 @@ js/
   state.js          — 전역 상태 싱글턴 (state, guiParams, objects, materials 등)
   scene.js          — 블록 배치/제거, 폭발, 히스토리(undo/redo), 씬 스냅샷
   entities.js       — 동물 스폰/AI/애니메이션/클릭 액션 (animals 배열)
+  animal-models.js  — 동물 26종의 복셀 모양·색·충돌 높이 (칸을 쌓아 보이는 면만 합침)
   living.js         — 연결된 블록 수집, 형태별 능력, 눈 부착, 블록 친구 스냅샷 복원
   magic.js          — 간식 재료/레시피, 변신 적용·만료, 무지개 흔적/자원 정리
   train.js          — 기차 배치, 일반 동물 순차 합류, 밧줄/운행/경로/연기와 자원 정리
@@ -105,11 +106,18 @@ GROUP_ANIMALS = {
 `spin | scale | jump | squash | pulse`
 HEAVY 동물 클릭 시 화면 흔들림 + 블록 파괴 (`explodeBlockHeavy`)
 
+### 동물 모양 (animal-models.js)
+- 모든 동물은 한 칸 5(동물 단위 2.5)인 정수 격자에 쌓는다. 게임 블록 한 칸이 정확히 10칸이다. 둥근 상자, 회전한 부품, 반 칸 부품은 쓰지 않는다. 격자를 벗어나는 것은 눈동자 빛(`glint`) 하나뿐이다.
+- `MODELS`에서 `mid`(가운데), `pair`(좌우 한 쌍), `front`/`sides`(글자 그림으로 칠하기)로 쌓는다. 가운데 칸이 하나 필요하면 `new Sculpture(true)`를 쓰고 x를 .5로 적는다.
+- 동물 하나는 메시 하나, 재질 하나이며 색은 정점 색에 담는다. 이음매로 빛이 새지 않게 재질에 `shadowSide: DoubleSide`를 둔다.
+- 다리·꼬리·귀는 따로 움직이지 않는다. 걷기와 재주는 몸 전체를 발밑 원점 기준으로 움직이므로 발은 y=0에 둔다.
+- `ANIMAL_HEIGHTS`는 충돌체 높이다. 모양을 바꿔도 게임 규칙이 달라지지 않게 따로 둔다.
+- `tests/models-test.mjs`가 떠 있는 부품, 격자 이탈, 바닥 높이, 삼각형 수를 검사한다.
+
 ### 동물 추가 시 필요한 작업
-1. `GROUP_ANIMALS.all`에 타입 이름 추가
-2. 해당 그룹(quad/hop 등)에 추가
-3. `_buildAnimalMesh()` 내 switch에 케이스 추가
-4. `_getAnimGroup()` 내 분기 확인
+1. `animal-catalog.js`의 이름과 분류에 타입 추가
+2. `entities.js`의 `GROUP_ANIMALS` 그룹(quad/hop 등)과 `ANIM_TYPE`에 추가
+3. `animal-models.js`의 `MODELS`와 `ANIMAL_HEIGHTS`에 추가
 
 ## 살아나는 블록 친구 (living.js)
 
