@@ -1,13 +1,14 @@
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { state, guiParams, defaultParams, materials, presetColors, numCustomSlots } from './state.js';
-import { explodeBricks, pushHistory, restoreBricks } from './scene.js';
+import { explodeBricks, pushHistory, restoreBricks, undo, redo } from './scene.js';
+import { saveToFile, loadFromText, scheduleAutosave, flushAutosave } from './storage.js';
 import { snapPreviewCamera } from './camera.js';
 import { spawnDog, removeAllAnimalsWithEffect } from './entities.js';
 import { clearAllFoodWithEffect } from './food.js';
 import { onPointerCancel } from './input.js';
 import { setupToyUI } from './toy-ui.js';
 import { clearTrain, spawnTrain } from './train.js';
-import { ANIMAL_CATEGORIES } from './animal-catalog.js';
+import { ANIMAL_CATEGORIES, ANIMAL_NAMES } from './animal-catalog.js';
 
 export function setupPalette() {
     const panel = document.getElementById('palette-panel');
@@ -216,22 +217,58 @@ export function setupModeButtons() {
             selectAnimalGroup(g.id);
             closeAnimalMenu();
             btnAnimalCategory.focus({ preventScroll: true });
-            state.onToyNotice?.(`${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와!`);
+            state.onToyNotice?.(g.id === 'all'
+                ? `${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와!`
+                : `${g.icon} ${g.label} · 동물 버튼을 누르면 친구가 찾아와! 한 종류만 고르려면 🗂️를 한 번 더`);
         });
         animalTypeMenu.appendChild(item);
     });
+    const speciesRow = document.createElement('div');
+    speciesRow.className = 'atm-species';
+    speciesRow.setAttribute('role', 'group');
+    speciesRow.setAttribute('aria-label', '동물 한 종류만 부르기');
+    animalTypeMenu.appendChild(speciesRow);
     document.getElementById('ui-layer').appendChild(animalTypeMenu);
+
+    // 고른 카테고리의 동물 이름. 고르면 그 동물만 부르고, 카테고리를 다시 누르면 풀린다.
+    let selectedSpecies = null;
+    function renderSpecies() {
+        const category = ANIMAL_CATEGORIES.find(x => x.id === selectedAnimalGroup);
+        speciesRow.replaceChildren(...(category.id === 'all' ? [] : category.types).map(type => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'atm-chip';
+            chip.dataset.species = type;
+            chip.textContent = ANIMAL_NAMES[type];
+            chip.setAttribute('aria-pressed', String(type === selectedSpecies));
+            chip.addEventListener('click', e => {
+                e.stopPropagation();
+                selectedSpecies = type;
+                labelAnimalButton(category);
+                renderSpecies();
+                closeAnimalMenu();
+                btnAnimalCategory.focus({ preventScroll: true });
+                state.onToyNotice?.(`${category.icon} ${ANIMAL_NAMES[type]} · 동물 버튼을 누르면 찾아와!`);
+            });
+            return chip;
+        }));
+    }
+
+    function labelAnimalButton(g) {
+        const label = selectedSpecies ? ANIMAL_NAMES[selectedSpecies] : g.label;
+        btnAnimal.textContent = g.icon;
+        btnAnimal.title = `${label} 소환 · 꾹 누르면 카테고리 선택`;
+        btnAnimal.setAttribute('aria-label', `${label} 동물 소환`);
+        btnAnimalCategory.title = `동물 카테고리: ${label}`;
+        btnAnimalCategory.setAttribute('aria-label', `동물 카테고리 선택 · 현재 ${label}`);
+    }
 
     function selectAnimalGroup(groupId) {
         selectedAnimalGroup = groupId;
+        selectedSpecies = null;
         const g = ANIMAL_CATEGORIES.find(x => x.id === groupId);
-        if (g && btnAnimal) {
-            btnAnimal.textContent = g.icon;
-            btnAnimal.title = `${g.label} 소환 · 꾹 누르면 카테고리 선택`;
-            btnAnimal.setAttribute('aria-label', `${g.label} 동물 소환`);
-            btnAnimalCategory.title = `동물 카테고리: ${g.label}`;
-            btnAnimalCategory.setAttribute('aria-label', `동물 카테고리 선택 · 현재 ${g.label}`);
-        }
+        if (g && btnAnimal) labelAnimalButton(g);
+        renderSpecies();
         animalTypeMenu.querySelectorAll('.atm-item').forEach(el => {
             el.classList.toggle('atm-selected', el.dataset.group === groupId);
             el.setAttribute('aria-pressed', String(el.dataset.group === groupId));
@@ -268,7 +305,7 @@ export function setupModeButtons() {
         const wasClearMode = state.animalMode === 'remove';
         deactivateClearMode();
         if (wasClearMode) applyBlockState(blockState);
-        const animal = spawnDog(selectedAnimalGroup);
+        const animal = spawnDog(selectedSpecies ?? selectedAnimalGroup);
         if (animal) state.onToyNotice?.(`${animal.displayName || '새 친구'} · ${animal.abilityName || '친구를 톡 눌러 놀아봐!'} ✨`);
     }
 
@@ -560,12 +597,50 @@ export function setupModeButtons() {
     };
 
     helpBtn.addEventListener('click', toggleHelp);
+    document.getElementById('mobile-help').addEventListener('click', toggleHelp);
 
     const closeHelp = (e) => {
         e.preventDefault();
         instructionsPanel.style.display = 'none';
     };
     closeHelpBtn.addEventListener('click', closeHelp);
+}
+
+// ── 내 블록: 되돌리기 / 다시 / 저장 / 열기 ──
+export function setupBuildActions() {
+    const undoButton = document.getElementById('btn-undo');
+    const redoButton = document.getElementById('btn-redo');
+    const fileInput = document.getElementById('load-file');
+
+    function syncButtons() {
+        undoButton.disabled = state.actionHistory.length <= 1;
+        redoButton.disabled = state.actionRedoStack.length === 0;
+    }
+    state.onHistoryChange = () => { syncButtons(); scheduleAutosave(); };
+    window.addEventListener('pagehide', flushAutosave);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushAutosave(); });
+
+    undoButton.addEventListener('click', () => { onPointerCancel(); undo(); });
+    redoButton.addEventListener('click', () => { onPointerCancel(); redo(); });
+    document.getElementById('btn-save').addEventListener('click', () => {
+        saveToFile();
+        state.onToyNotice?.('블록과 블록 친구를 파일로 저장했어요');
+    });
+    document.getElementById('btn-load').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        fileInput.value = ''; // 같은 파일을 다시 골라도 열리게 한다.
+        if (!file) return;
+        try {
+            const text = await file.text();
+            onPointerCancel();
+            loadFromText(text);
+            state.onToyNotice?.('저장한 블록을 열었어요 · 되돌리기로 이전 블록을 볼 수 있어요');
+        } catch (error) {
+            state.onToyNotice?.(error.message);
+        }
+    });
+    syncButtons();
 }
 
 export function setupGUI() {
@@ -687,7 +762,7 @@ export function setupGUI() {
 }
 
 export function setupSnapControls() {
-    const snapBtns = document.querySelectorAll('.snap-btn');
+    const snapBtns = document.querySelectorAll('.snap-btn[data-dir]');
     snapBtns.forEach(btn => {
         btn.addEventListener('click', () => {
             snapBtns.forEach(b => b.classList.remove('active'));

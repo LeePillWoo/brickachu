@@ -119,7 +119,7 @@ function runAnimation(fps, gameSpeed, seconds = 1) {
     const context = vm.createContext({
         THREE, state: simulationState, requestAnimationFrame() {}, explodingBricks: [],
         updateDogs(dt) { animalTime += dt; }, updateFoods(dt) { foodTime += dt; },
-        disposeExplodingBrick() {}, updatePreview() {}, updateTrain() {}, animals: [],
+        disposeExplodingBrick() {}, updatePreview() {}, updateBlockBatches() {}, updateTrain() {}, animals: [],
         updateMagicEffects() { magicSteps++; },
         syncTrainRopes() {
             assert.equal(magicSteps, ropeSyncSteps + 1, 'ropes must sync after the latest snack animation');

@@ -72,6 +72,8 @@ function _unlockAudio() {
 });
 
 let masterVolume = 0.45;
+const lastPlaceTime = new WeakMap();
+const PLACE_SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
 
 // ── 내부 헬퍼 ──────────────────────────────────────────────
 
@@ -164,9 +166,9 @@ const SOUNDS = {
     },
 
     /** 블록 설치: 딱 하는 플라스틱 클릭 */
-    'block-place': () => {
+    'block-place': (level = 0) => {
         noise(0.045, 0.28, 3500);
-        osc('square', 900, 0.04, 0.12);
+        osc('square', 900 * 2 ** (PLACE_SCALE[Math.max(0, level) % 10] / 12), 0.04, 0.12);
     },
 
     /** 블록 제거: 약간 낮은 탁 소리 */
@@ -290,8 +292,9 @@ const trainSoundTimes = new WeakMap();
 /**
  * 효과음 재생
  * @param {string} id  SOUNDS 키 (예: 'block-place', 'explode')
+ * @param {number} level  블록을 놓은 층. 높이 쌓을수록 소리가 한 음씩 올라간다.
  */
-export function playSound(id) {
+export function playSound(id, level = 0) {
     if (!Object.hasOwn(SOUNDS, id) || masterVolume <= 0) return;
     try {
         // 잠긴 상태에서 음을 쌓아 두면 다음 터치 때 한꺼번에 재생된다.
@@ -306,7 +309,12 @@ export function playSound(id) {
             times[key] = ac.currentTime;
             trainSoundTimes.set(ac, times);
         }
-        SOUNDS[id]();
+        if (id === 'block-place') {
+            // 드래그로 여러 개를 한꺼번에 놓아도 소리는 한 번만 낸다.
+            if (ac.currentTime - (lastPlaceTime.get(ac) ?? -Infinity) < 0.03) return;
+            lastPlaceTime.set(ac, ac.currentTime);
+        }
+        SOUNDS[id](level);
     } catch (_) {
         // AudioContext 미지원 환경 또는 권한 없음 → 무시
     }

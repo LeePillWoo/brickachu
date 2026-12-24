@@ -18,6 +18,8 @@ npm 설치나 빌드는 필요하지 않습니다. 처음 실행할 때 `index.h
 
 폭탄 회귀에서는 일반 블록·블록 친구·일반 동물이 모두 폭발 대상으로 옮겨지는지, 블록 친구가 현재 위치에서 흩어지는지, 먹이는 기존 낙하 동작을 유지하는지 확인합니다. 복원 대상은 블록과 블록 친구이며, 일반 동물은 다시 소환해야 합니다.
 
+`storage-test.mjs`는 저장 파일과 자동 저장의 왕복, 예전 저장 형식, 손상된 파일 거절을 검사합니다. `performance-test.mjs`는 색인·브로드페이즈·묶음 렌더링이 원래 방식과 같은 결과를 내는지 비교합니다.
+
 캐시가 준비된 뒤 특정 테스트만 실행하려면 다음과 같이 입력합니다.
 
 ```powershell
@@ -34,6 +36,8 @@ node tests/toys-browser.cjs
 node tests/train-browser.cjs
 node tests/grab-browser.cjs
 ```
+
+`build-browser.cjs`는 되돌리기·저장·열기 버튼, 새로고침 뒤 자동 저장 복원, 한 종류 소환, 다섯 화면 크기의 버튼 배치를 실제 브라우저에서 검사합니다.
 
 모바일 화면과 툴바 터치 조작만 빠르게 확인하려면 `node tests/toys-browser.cjs --mobile-only`를 실행합니다.
 

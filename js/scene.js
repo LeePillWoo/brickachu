@@ -7,6 +7,7 @@ import { invalidatePreview } from './camera.js';
 import { snapshotLivingAnimals, reconcileLivingAnimals } from './living.js';
 import { animals, detachAnimalsForExplosion, disposeAnimalMesh } from './entities.js';
 import { clearTrain } from './train.js';
+import { batchBlock, unbatchBlock } from './block-render.js';
 
 // 블록 색상으로 MeshBasicMaterial을 만드는 헬퍼
 function makePreviewMaterial(slot) {
@@ -41,6 +42,7 @@ function detachVoxel(voxel) {
     const index = objects.indexOf(voxel);
     if (!voxel || voxel === state.plane || index === -1) return false;
     state.scene.remove(voxel);
+    unbatchBlock(voxel);
     objects.splice(index, 1);
     if (voxel.userData.physicsBody && state.world) {
         state.world.removeBody(voxel.userData.physicsBody);
@@ -96,6 +98,7 @@ export function pushHistory() {
         state.actionHistory.push(current);
         state.actionRedoStack = [];
         if (state.actionHistory.length > 50) state.actionHistory.shift();
+        state.onHistoryChange?.();
     }
 }
 
@@ -105,6 +108,7 @@ export function undo() {
         state.actionRedoStack.push(current);
         const prev = state.actionHistory[state.actionHistory.length - 1];
         applyActionState(prev);
+        state.onHistoryChange?.();
     }
 }
 
@@ -113,6 +117,7 @@ export function redo() {
         const next = state.actionRedoStack.pop();
         state.actionHistory.push(next);
         applyActionState(next);
+        state.onHistoryChange?.();
     }
 }
 
@@ -131,6 +136,7 @@ export function placeVoxel(position, slotOverride = null, skipHistory = false) {
     // AI 지면 검사와 스폰은 다음 렌더보다 먼저 실행될 수 있다.
     voxel.updateMatrixWorld(true);
     objects.push(voxel);
+    batchBlock(voxel, !state.isRestoringHistory);
 
     // 블록에 정적 물리 바디 추가 → 동물이 블록 위에 서거나 부딪힘
     if (state.world) {
@@ -157,7 +163,7 @@ export function placeVoxel(position, slotOverride = null, skipHistory = false) {
     }
 
     if (!skipHistory) pushHistory();
-    if (!state.isRestoringHistory) playSound('block-place');
+    if (!state.isRestoringHistory) playSound('block-place', Math.floor(position.y / voxelSize));
     return voxel;
 }
 
@@ -304,6 +310,7 @@ export function explodeBricks() {
     parts.forEach(part => {
         const brick = part.mesh;
         removePreviewMesh(brick);
+        if (brick.userData.slot) unbatchBlock(brick);
         // 폭발 전 정적 물리 바디 먼저 제거
         if (brick.userData.physicsBody && state.world) {
             state.world.removeBody(brick.userData.physicsBody);
@@ -356,8 +363,13 @@ export function explodeBricks() {
 }
 
 export function restoreBricks() {
-    if (!state.preExplosionSnapshot) return;
+    if (!state.preExplosionSnapshot) {
+        state.onToyNotice?.('되돌릴 폭발이 없어요');
+        return;
+    }
     pushHistory();
     applyActionState(state.preExplosionSnapshot);
+    // 한 번 복원한 뒤 새로 쌓은 블록을 ↻가 다시 지우지 않게 한다.
+    state.preExplosionSnapshot = null;
     pushHistory();
 }

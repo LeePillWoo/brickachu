@@ -8,6 +8,7 @@ import { applySnack, clearMagicEffect } from './magic.js';
 import { detachTrainFollower } from './train.js';
 import { createSoftBoxGeometry, mergeStaticParts } from './model-utils.js';
 import { ANIMAL_CATEGORIES, ANIMAL_NAMES } from './animal-catalog.js';
+import { beginBlockIndex, endBlockIndex, getBlocks, getBlocksNear, isBlockIndexActive } from './block-index.js';
 import { triggerAnimalPower, updateAnimalPowers, clearAnimalPower, getAnimalPowerInfo } from './animal-powers.js';
 
 export const animals = [];
@@ -184,21 +185,18 @@ const _aimRay = new THREE.Raycaster();
 const _aimOrigin = new THREE.Vector3();
 const _thicknessCheck = new THREE.Vector3();
 
-function getBlockObjects() {
-    return objects.filter(o => o !== state.plane);
-}
-
 export function getGroundHeightBelow(x, yStart, z, defaultY = GROUND_BASE_HEIGHT) {
     if (objects.length === 0) return defaultY;
     RAY_ORIGIN.set(x, yStart, z);
     _groundRaycaster.set(RAY_ORIGIN, _groundRayDown);
-    const hits = _groundRaycaster.intersectObjects(objects, true);
+    const candidates = isBlockIndexActive() ? [...getBlocksNear(x, z), ...(state.plane ? [state.plane] : [])] : objects;
+    const hits = _groundRaycaster.intersectObjects(candidates, true);
     if (hits.length > 0) return hits[0].point.y;
     return defaultY;
 }
 
 export function getCeilingHeightAbove(x, yStart, z) {
-    const blockObjects = getBlockObjects();
+    const blockObjects = getBlocksNear(x, z);
     if (blockObjects.length === 0) return Infinity;
     RAY_ORIGIN.set(x, yStart, z);
     _groundRaycaster.set(RAY_ORIGIN, _groundRayUp);
@@ -228,12 +226,16 @@ export function snapAnimalToGround(animal) {
     animal.mesh.position.y -= halfHeight;
 }
 
+function getBlocksAlong(from, direction, distance) {
+    return getBlocksNear(from.x, from.z, from.x + direction.x * distance, from.z + direction.z * distance);
+}
+
 // ── 전방 장애물 감지 ──
 // 발 높이 + 중간 높이 두 개의 레이를 쏴서 블록 히트를 반환
 function probeAhead(animalPos, direction, groundY, halfHeight) {
-    const blockObjects = getBlockObjects();
-    if (blockObjects.length === 0) return null;
     const PROBE_DIST = voxelSize * 3.5;
+    const blockObjects = getBlocksAlong(animalPos, direction, PROBE_DIST);
+    if (blockObjects.length === 0) return null;
     // 발 높이 레이 (블록 하단부 감지)
     _aimOrigin.set(animalPos.x, groundY + 2, animalPos.z);
     _aimRay.set(_aimOrigin, direction);
@@ -249,9 +251,10 @@ function probeAhead(animalPos, direction, groundY, halfHeight) {
 
 // ── 벽 스택 최상단 Y 반환 (SNEAK 등반 목표 계산) ──
 function getWallTopY(hitPoint, direction) {
-    const blockObjects = getBlockObjects();
     const checkX = hitPoint.x + direction.x * voxelSize * 0.4;
     const checkZ = hitPoint.z + direction.z * voxelSize * 0.4;
+    const reach = voxelSize * 0.15; // 중심까지 0.65칸 = 블록 면까지 0.15칸
+    const blockObjects = getBlocksNear(checkX - reach, checkZ - reach, checkX + reach, checkZ + reach);
     let topY = hitPoint.y;
     for (const obj of blockObjects) {
         const dx = Math.abs(obj.position.x - checkX);
@@ -266,8 +269,7 @@ function getWallTopY(hitPoint, direction) {
 
 // ── 특정 XYZ 근처 블록 반환 (HEAVY 다단 파괴용) ──
 function findBlockAtPos(x, y, z) {
-    const blockObjects = getBlockObjects();
-    return blockObjects.find(obj =>
+    return getBlocks().find(obj =>
         Math.abs(obj.position.x - x) < voxelSize * 0.6 &&
         Math.abs(obj.position.y - y) < voxelSize * 0.6 &&
         Math.abs(obj.position.z - z) < voxelSize * 0.6
@@ -276,14 +278,12 @@ function findBlockAtPos(x, y, z) {
 
 // ── 벽 두께 측정 (히트 포인트에서 direction 방향으로 연속 블록 수 카운트) ──
 function countThickness(firstHit, direction) {
-    const blockObjects = getBlockObjects();
-    if (blockObjects.length === 0) return 1;
     let count = 1;
     // 첫 히트 블록을 지나쳐 연속된 블록을 단계적으로 확인
     // 다섯 번째 블록까지 확인해야 4블록 제한을 실제로 판별할 수 있다.
     for (let step = 1; step <= 4; step++) {
         _thicknessCheck.copy(firstHit.point).addScaledVector(direction, voxelSize * step + 0.1);
-        const found = blockObjects.some(obj => {
+        const found = getBlocksNear(_thicknessCheck.x, _thicknessCheck.z).some(obj => {
             return Math.abs(obj.position.x - _thicknessCheck.x) <= voxelSize * 0.5 &&
                 Math.abs(obj.position.y - _thicknessCheck.y) <= voxelSize * 0.5 &&
                 Math.abs(obj.position.z - _thicknessCheck.z) <= voxelSize * 0.5;
@@ -359,7 +359,7 @@ function canReachFood(animal, food) {
     const distance = direction.length();
     if (distance < 0.001) return true;
     _aimRay.set(_aimOrigin, direction.normalize());
-    const hits = _aimRay.intersectObjects(getBlockObjects(), false);
+    const hits = _aimRay.intersectObjects(getBlocksAlong(_aimOrigin, direction, distance), false);
     return hits.length === 0 || hits[0].distance >= distance;
 }
 
@@ -449,11 +449,16 @@ export function spawnDog(group = 'all') {
         state.onToyNotice?.(`동물 상한선이에요! ${MAX_ANIMALS}마리 모두 기차놀이 중이라 새 친구를 부를 수 없어요. 🚂`);
         return null;
     }
-    let pool = GROUP_ANIMALS[group] || GROUP_ANIMALS.all;
+    const single = Object.hasOwn(ANIMAL_NAMES, group) ? group : null;
+    let pool = single ? [single] : GROUP_ANIMALS[group] || GROUP_ANIMALS.all;
     const carnivoreCount = animals.filter(a => a.isCarnivore).length;
     if (carnivoreCount >= MAX_CARNIVORES) {
         // 육식동물 전용 버튼으로 호출 시 → 상한선 도달이면 생성 자체 중단
         if (group === 'carnivore') return;
+        if (single && GROUP_ANIMALS.carnivore.includes(single)) {
+            state.onToyNotice?.(`육식동물은 ${MAX_CARNIVORES}마리까지예요. 🧹로 한 마리를 보내고 다시 불러줘!`);
+            return null;
+        }
         // 랜덤/다른 그룹 → 풀에서 육식동물만 제외하고 계속 진행
         pool = pool.filter(t => !GROUP_ANIMALS.carnivore.includes(t));
         if (pool.length === 0) pool = GROUP_ANIMALS.all.filter(t => !GROUP_ANIMALS.carnivore.includes(t));
@@ -1246,6 +1251,11 @@ function pickWanderDirection(animal) {
 }
 
 export function updateDogs(dt) {
+    beginBlockIndex();
+    try { updateAnimals(dt); } finally { endBlockIndex(); }
+}
+
+function updateAnimals(dt) {
     const boardLimit = 1000 - voxelSize * 2;
 
     animals.forEach(animal => {
@@ -1340,7 +1350,7 @@ export function updateDogs(dt) {
                 const midY = animal.body.position.y;
                 _aimOrigin.set(animal.body.position.x, midY, animal.body.position.z);
                 _aimRay.set(_aimOrigin, animal.climbDir);
-                const climbCheckHits = _aimRay.intersectObjects(getBlockObjects(), false);
+                const climbCheckHits = _aimRay.intersectObjects(getBlocksAlong(_aimOrigin, animal.climbDir, voxelSize * 3.5), false);
                 if (climbCheckHits.length > 0 && climbCheckHits[0].distance < voxelSize * 3.5) {
                     const newTarget = getWallTopY(climbCheckHits[0].point, animal.climbDir) + halfHeight + voxelSize * 0.6;
                     if (newTarget > animal.climbTargetY) animal.climbTargetY = newTarget;

@@ -53,6 +53,8 @@ export const state = {
     actionHistory: [],
     actionRedoStack: [],
     isRestoringHistory: false,
+    /** 편집 기록이 바뀔 때 알림 (자동 저장, 되돌리기 버튼 상태) */
+    onHistoryChange: null,
     preExplosionSnapshot: null,
     isDraggingBuild: false,
     isDraggingRemove: false,

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { state, objects, materials, voxelSize } from './state.js';
+import { describeBuildSize } from './build-size.js';
 
 let previewDirection = 'iso-1';
 let previewNeedsFit = true;
+let previewRendered = false;
 
 export function invalidatePreview() {
     previewNeedsFit = true;
@@ -35,11 +37,19 @@ export function frameCamera() {
 
 export function updatePreview() {
     if (!state.previewRenderer || !state.previewScene || !state.previewCamera) return;
+    let changed = previewNeedsFit || !previewRendered;
     if (previewNeedsFit) fitPreviewCamera();
     for (const mesh of state.previewObjects) {
         const material = materials[mesh.userData.slot];
-        if (material) mesh.material.color.copy(material.color);
+        if (!material || mesh.material.color.equals(material.color)) continue;
+        mesh.material.color.copy(material.color);
+        changed = true;
     }
+    // 블록·색·방향이 그대로면 캔버스에 남은 그림을 다시 쓴다.
+    if (!changed) return;
+    previewRendered = true;
+    const sizeLabel = document.getElementById?.('build-size');
+    if (sizeLabel) sizeLabel.textContent = describeBuildSize(state.previewObjects) || '블록을 놓아 보세요';
     // 프리뷰 전용 씬을 렌더링 (동물/조명/보조 오브젝트 없이 블록만 표시)
     state.previewRenderer.render(state.previewScene, state.previewCamera);
 }

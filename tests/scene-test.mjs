@@ -55,6 +55,16 @@ check('new and restored blocks raycast at their real location before rendering',
     assert.equal(ray.intersectObjects(objects.slice(1), false)[0]?.point.y, 800);
 });
 
+check('restoring twice never erases blocks built after the first restore', () => {
+    placeVoxel(pos(25));
+    explodeBricks();
+    restoreBricks();
+    placeVoxel(pos(225));
+    const expected = coords();
+    restoreBricks();
+    assert.deepEqual(coords(), expected);
+});
+
 check('explosion undo/redo and restore preserve the complete pre-explosion build', () => {
     placeVoxel(pos(25));
     placeVoxel(pos(75));
